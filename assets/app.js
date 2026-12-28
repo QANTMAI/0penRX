@@ -463,6 +463,15 @@ let _panelGen = 0;
 // The detail body — shared by the modal (openDetail) and the per-drug static
 // page (renderDrugPage) so the two are byte-identical. No close button here;
 // the modal prepends one, the page uses a back link in its header instead.
+// Visible price date and source. Mirrors checked_html() in data/build_drug_pages.py.
+function checkedHTML(d) {
+  const direct = (d.priceSource || '').startsWith('https://');
+  const url = direct ? d.priceSource : goodRxUrl(d);
+  const label = direct ? new URL(url).hostname.replace(/^www\./, '') : 'GoodRx';
+  const day = new Date(`${d.verified}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return `<p class="note-sm">Price checked <time datetime="${esc(d.verified)}">${day}</time>. Source: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>. Drug class: ${esc(d.pharmClass)}.</p>`;
+}
+
 function detailBodyHTML(d, token, ext, hTag = 'h2') {
   // Real headings for screen-reader outline (WCAG 1.3.1): h1/h2 when rendered as
   // a standalone drug page, h2/h3 inside the modal dialog.
@@ -472,10 +481,11 @@ function detailBodyHTML(d, token, ext, hTag = 'h2') {
     <div class="p-sub">${esc(d.generic)} · ${esc(d.company)} · ${esc(d.category)}</div>
     <div class="p-hero">
       <div><div class="p-big">${money(d.price)}</div><div class="p-hero-sub">${d.priceBasis === 'medicare-negotiated' ? 'Medicare Part D price · not a cash price' : `${ext ? 'manufacturer direct' : 'GoodRx cash-pay'} · reference`}</div></div>
-      ${d.retail > d.price && d.priceBasis !== 'medicare-negotiated' ? `<div><div class="p-hero-vs" style="color:var(--good);font-weight:700">${savPct(d)}% savings</div><div class="p-hero-vs">vs ${money(d.retail)} <abbr title="Wholesale Acquisition Cost — the manufacturer's published list price, not a consumer price">WAC</abbr> list</div></div>` : ''}
+      ${d.retail > d.price && d.priceBasis !== 'medicare-negotiated' ? `<div><div class="p-hero-vs" style="color:var(--good);font-weight:700">${savPct(d)}% savings</div><div class="p-hero-vs">vs ${money(d.retail)} list or average retail</div></div>` : ''}
     </div>
     ${d.status === 'limited' ? `<span class="status-badge status-limited">Limited Access</span>` : d.status === 'archived' ? `<span class="status-badge status-archived">Archived · Verify Availability</span>` : ''}
     ${d.priceNote ? `<p class="price-note">${esc(d.priceNote)}</p>` : ''}
+    ${checkedHTML(d)}
     ${d.eligibility && d.eligibility !== 'cash-pay' ? (
       d.eligibility === 'insured-only'  ? `<p class="eligibility-warn">⚠ Requires commercial insurance — not available to cash-pay patients</p>` :
       d.eligibility === 'medicare-only' ? `<p class="eligibility-warn">⚠ Medicare Part D beneficiaries only</p>` :
@@ -546,11 +556,12 @@ function renderDrugPage(dp) {
   // Keep the runtime title identical to the generator's static <title>
   // (data/build_drug_pages.py page_title) so JS-rendering crawlers see the
   // same truth-branched, query-matched title as no-JS crawlers.
+  const plain = d.name.replace(/[®™]/g, '').trim();
   document.title =
-    d.priceBasis === 'medicare-negotiated' ? `${d.name} Medicare-negotiated price — 0penRX`
-    : d.eligibility === 'insured-only' ? `${d.name} copay card price (insurance required) — 0penRX`
-    : d.eligibility === 'medicare-only' ? `${d.name} Medicare-only price — 0penRX`
-    : `${d.name} cash price without insurance — ${money(d.price)} — 0penRX`;
+    d.priceBasis === 'medicare-negotiated' ? `${plain} Medicare-negotiated price — 0penRX`
+    : d.eligibility === 'insured-only' ? `${plain} copay card price (insurance required) — 0penRX`
+    : d.eligibility === 'medicare-only' ? `${plain} Medicare-only price — 0penRX`
+    : [`${plain} cash price without insurance — ${money(d.price)} — 0penRX`, `${plain} cash price — ${money(d.price)} — 0penRX`].find((t, i) => i || t.length <= 70);
   const ext = d.heroType === 'ExternalLinkRouting';
   const token = live.searchToken(d.generic) || live.searchToken(d.name);
   dp.innerHTML = detailBodyHTML(d, token, ext, 'h1');
@@ -1040,7 +1051,7 @@ async function copyCoupon(spec, btn) {
 
 // ---- View switching --------------------------------------------------------
 const VIEW_TITLES = {
-  browse: '0PENRX — Find your lowest prescription price',
+  browse: '0penRX — Prescription Cash Prices Without Insurance',
   dashboard: 'Catalog dashboard — 0penRX',
 };
 function setView(name) {
