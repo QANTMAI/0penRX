@@ -63,9 +63,6 @@ def build_itemlist(catalog: list[dict]) -> str:
                 "price": f"{d['price']:.2f}",
                 "priceCurrency": "USD",
                 "description": "cash-pay reference price — verify before use",
-                "availability": "https://schema.org/InStock"
-                if d.get("status") == "active"
-                else "https://schema.org/LimitedAvailability",
             },
         }
         elements.append({"@type": "ListItem", "position": i, "item": drug})

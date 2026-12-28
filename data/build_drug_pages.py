@@ -30,7 +30,9 @@ CATALOG_PATH = os.path.join(_REPO_ROOT, "assets", "catalog.js")
 DRUGS_DIR = os.path.join(_REPO_ROOT, "drugs")
 SITEMAP = os.path.join(_REPO_ROOT, "sitemap.xml")
 SITE = "https://0penrx.org"
-TODAY = "2026-09-21"  # sitemap lastmod; bump on regeneration
+TODAY = "2026-12-28"  # sitemap lastmod; bump on regeneration
+
+MONTHS = "January February March April May June July August September October November December".split()
 
 sys.path.insert(0, _DATA_DIR)
 from build_coupons import PARTNER_URL, load_catalog  # noqa: E402
@@ -69,6 +71,25 @@ def money(n) -> str:
 def savpct(d) -> int:
     return (
         round((1 - d["price"] / d["retail"]) * 100) if d["retail"] > d["price"] else 0
+    )
+
+
+def long_date(iso: str) -> str:
+    y, m, d = iso.split("-")
+    return f"{MONTHS[int(m) - 1]} {int(d)}, {y}"
+
+
+def checked_html(d) -> str:
+    """Visible price date and source. Mirrored by checkedHTML() in assets/app.js."""
+    src = d.get("priceSource") or ""
+    if src.startswith("https://"):
+        host = re.sub(r"^https://(www\.)?", "", src).split("/")[0]
+        source = f'<a href="{esc(src)}" target="_blank" rel="noopener noreferrer">{esc(host)} ↗</a>'
+    else:
+        source = f'<a href="{esc(goodrx_url(d))}" target="_blank" rel="noopener noreferrer">GoodRx ↗</a>'
+    return (
+        f'<p class="note-sm">Price checked <time datetime="{d["verified"]}">{long_date(d["verified"])}</time>. '
+        f"Source: {source}. Drug class: {esc(d['pharmClass'])}.</p>"
     )
 
 
@@ -119,7 +140,7 @@ def detail_static(d) -> str:
     )
     sav_block = (
         f'<div><div class="p-hero-vs" style="color:var(--good);font-weight:700">{savpct(d)}% savings</div>'
-        f'<div class="p-hero-vs">vs {money(d["retail"])} <abbr title="Wholesale Acquisition Cost — the manufacturer&#39;s published list price, not a consumer price">WAC</abbr> list</div></div>'
+        f'<div class="p-hero-vs">vs {money(d["retail"])} list or average retail</div></div>'
         if d["retail"] > d["price"] and d.get("priceBasis") != "medicare-negotiated"
         else ""
     )
@@ -135,6 +156,7 @@ def detail_static(d) -> str:
         )
     if d.get("priceNote"):
         p.append(f'<p class="price-note">{esc(d["priceNote"])}</p>')
+    p.append(checked_html(d))
     elig = d.get("eligibility")
     warn = {
         "insured-only": "⚠ Requires commercial insurance — not available to cash-pay patients",
@@ -208,9 +230,6 @@ def jsonld(d) -> str:
                 "price": f"{d['price']:.2f}",
                 "priceCurrency": "USD",
                 "url": url,
-                "availability": "https://schema.org/InStock"
-                if d.get("status") == "active"
-                else "https://schema.org/LimitedAvailability",
                 "description": "Medicare Part D negotiated price — not a cash-pay price"
                 if d.get("priceBasis") == "medicare-negotiated"
                 else "cash-pay reference price — verify before use",
@@ -221,8 +240,7 @@ def jsonld(d) -> str:
             "@type": "MedicalWebPage",
             "name": f"{_clean(d['name'])} — cash-pay price and FDA data",
             "url": url,
-            "lastReviewed": d.get("verified") or TODAY,
-            "specialty": "Pharmacy",
+            "dateModified": max(d["verified"], TODAY),
             "about": {
                 "@type": "Drug",
                 "name": _clean(d["name"]),
@@ -275,31 +293,111 @@ def page_title(d) -> str:
 
 
 def related_html(d, catalog) -> str:
-    # Static cross-links between drug pages (same category first), so the 92
-    # pages form a crawlable mesh instead of sitemap-only orphans.
-    sibs = [
-        x
-        for x in catalog
-        if x["slug"] != d["slug"] and x.get("category") == d.get("category")
-    ]
-    if len(sibs) < 4:
-        sibs += [x for x in catalog if x["slug"] != d["slug"] and x not in sibs]
+    # Static links between drug pages. A category lists all of its drugs, and every
+    # list continues with at least 1 more from this drug's own place in the catalog, so every page
+    # gets links from others (starting at the top each time left 21 pages with none).
+    i = next((n for n, x in enumerate(catalog) if x["slug"] == d["slug"]), 0)
+    ring = catalog[i + 1 :] + catalog[:i]
+    sibs = [x for x in ring if x.get("category") == d.get("category")]
+    sibs += [x for x in ring if x not in sibs][: max(1, 4 - len(sibs))]
     links = "".join(
         f'<li><a href="/drugs/{x["slug"]}/">{esc(x["name"])}</a> '
         f'<span class="rel-gen">{esc(x["generic"])}</span></li>'
-        for x in sibs[:4]
+        for x in sibs
     )
     return f"""<nav class="rel-links" aria-label="Related medications">
     <h2 class="label">Related medications</h2>
     <ul>{links}</ul>
-    <p class="note-sm"><a class="inline-link" href="/">Browse all cash-pay prices</a> · <a class="inline-link" href="/compare-platforms/">Amazon vs Costco vs GoodRx vs Walmart</a> · <a class="inline-link" href="/uninsured-guide/">Uninsured guide</a></p>
+    <p class="note-sm"><a class="inline-link" href="/">Browse all cash-pay prices</a> · <a class="inline-link" href="/{HUB}">Prices direct from drug makers</a> · <a class="inline-link" href="/compare-platforms/">Amazon vs Costco vs GoodRx vs Walmart</a> · <a class="inline-link" href="/uninsured-guide/">Uninsured guide</a></p>
   </nav>"""
 
 
 def page_html(d, total: int, catalog=None) -> str:
-    url = f"{SITE}/drugs/{d['slug']}/"
-    title = page_title(d)
-    desc = description(d)
+    return shell(
+        page_title(d),
+        description(d),
+        f"{SITE}/drugs/{d['slug']}/",
+        jsonld(d),
+        f"""<a class="drug-back" href="/">← All {total} medications</a>
+<main id="main-content" class="drug-page-wrap">
+  <article class="drug-page" id="drugpage" data-slug="{esc(d["slug"])}">
+          {detail_static(d)}
+  </article>
+  {related_html(d, catalog or [])}
+</main>""",
+    )
+
+
+# ── Hub: every catalog price that comes from a drug maker's own program or TrumpRx
+HUB = "manufacturer-direct-prices/"
+
+
+def hub_page(catalog) -> str:
+    direct = [d for d in catalog if d["heroType"] == "ExternalLinkRouting"]
+    direct = sorted(direct, key=lambda d: _clean(d["name"]).lower())
+    url = f"{SITE}/{HUB}"
+    title = f"Drug prices direct from manufacturers: {len(direct)} cash prices — 0penRX"
+    desc = (
+        f"Cash prices for {len(direct)} brand-name drugs bought direct from the maker or TrumpRx, "
+        "without insurance. Each has its program, source, and date checked."
+    )
+    first, last = min(d["verified"] for d in direct), max(d["verified"] for d in direct)
+    rows = "".join(
+        f'<tr><th scope="row"><a class="inline-link" href="/drugs/{d["slug"]}/">{esc(_clean(d["name"]))}</a><br><span class="rel-gen">{esc(d["generic"])}</span></th>'
+        f"<td><strong>{money(d['price'])}</strong></td><td>{esc(_clean(d['partner']))}</td>"
+        f"<td>{esc(d.get('priceNote') or 'The program page states the quantity.')}</td>"
+        f'<td><a class="inline-link" href="{esc(d["priceSource"])}" target="_blank" rel="noopener noreferrer">Source ↗</a><br><time datetime="{d["verified"]}">{long_date(d["verified"])}</time></td></tr>'
+        for d in direct
+    )
+    graph = [
+        {
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            "name": title,
+            "url": url,
+            "description": desc,
+            "dateModified": TODAY,
+            "publisher": {"@type": "Organization", "name": "0penRX", "url": f"{SITE}/"},
+        },
+        {
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": 1,
+                    "name": "0penRX",
+                    "item": f"{SITE}/",
+                },
+                {
+                    "@type": "ListItem",
+                    "position": 2,
+                    "name": "Manufacturer-direct prices",
+                    "item": url,
+                },
+            ],
+        },
+    ]
+    ld = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
+    ld = ld.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return shell(
+        title,
+        desc,
+        url,
+        ld,
+        f"""<a class="drug-back" href="/">← All {len(catalog)} medications</a>
+<main id="main-content" class="hub-wrap">
+  <h1 class="p-name">Drug prices direct from manufacturers</h1>
+  <p>Some drug makers sell to people without insurance at a set cash price. This page lists {len(direct)} of those prices, from the makers' own programs and from TrumpRx, the federal direct-pay website. They were checked between {long_date(first)} and {long_date(last)}.</p>
+  <p>A direct price isn't always the lowest one. If a generic exists, compare it with a <a class="inline-link" href="/coupon-guide/">discount card</a> before you fill. Most of these programs can't be combined with Medicare, Medicaid, or other insurance.</p>
+  <div class="hub-scroll" role="region" aria-label="Manufacturer-direct prices" tabindex="0"><table class="hub-table"><thead><tr><th scope="col">Drug</th><th scope="col">Cash price</th><th scope="col">Program</th><th scope="col">What it covers</th><th scope="col">Source and date checked</th></tr></thead><tbody>{rows}</tbody></table></div>
+  <h2 class="label">How the prices are checked</h2>
+  <p>Each price is read from the source linked in its row, and the date is the day it was read. Prices change, and some offers end. Confirm the price with the program or pharmacy before you pay. 0penRX doesn't sell medicine and isn't affiliated with any of these companies.</p>
+</main>""",
+    )
+
+
+def shell(title, desc, url, ld, body) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
@@ -332,7 +430,7 @@ def page_html(d, total: int, catalog=None) -> str:
 <link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/styles.css">
-<script type="application/ld+json">{jsonld(d)}</script>
+<script type="application/ld+json">{ld}</script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -362,13 +460,7 @@ def page_html(d, total: int, catalog=None) -> str:
     </div>
   </div>
 </header>
-<a class="drug-back" href="/">← All {total} medications</a>
-<main id="main-content" class="drug-page-wrap">
-  <article class="drug-page" id="drugpage" data-slug="{esc(d["slug"])}">
-          {detail_static(d)}
-  </article>
-  {related_html(d, catalog or [])}
-</main>
+{body}
 <footer>
   <div class="foot">
     <div class="foot-top">
@@ -386,7 +478,7 @@ def page_html(d, total: int, catalog=None) -> str:
     <div class="foot-legal">
       <p>0penRX is for information only — not medical, legal, insurance, pharmacy, or pricing advice — and is independent, not affiliated with, endorsed by, or sponsored by any manufacturer, PBM, pharmacy, insurer, trade group, coupon network, or government agency. Prices, coupons, and availability change; verify with the pharmacy, manufacturer, or program before use. Cash-pay prices only.</p>
     </div>
-    <div class="foot-copy">&copy; 2026 <a href="https://qantm.ai" target="_blank" rel="noopener noreferrer">QANTM AI</a>. All rights reserved. · <a href="/privacy/">Privacy</a> · <a href="/compare-platforms/">Compare Platforms</a> · <a href="/uninsured-guide/">Uninsured Guide</a> · <a href="/data-sources/">Data Sources</a> · <a href="/coupon-guide/">Coupon Guide</a></div>
+    <div class="foot-copy">&copy; 2026 <a href="https://qantm.ai" target="_blank" rel="noopener noreferrer">QANTM AI</a>. All rights reserved. · <a href="/privacy/">Privacy</a> · <a href="/compare-platforms/">Compare Platforms</a> · <a href="/uninsured-guide/">Uninsured Guide</a> · <a href="/data-sources/">Data Sources</a> · <a href="/coupon-guide/">Coupon Guide</a> · <a href="/{HUB}">Manufacturer-Direct Prices</a></div>
   </div>
 </footer>
 <script src="/assets/config.js"></script>
@@ -401,6 +493,7 @@ def page_html(d, total: int, catalog=None) -> str:
 # is generated here so these stay listed. Keep in sync with the actual files.
 CONTENT_PAGES = [
     ("coupon-guide/", TODAY, "0.9"),
+    (HUB, TODAY, "0.9"),
     ("data-sources/", TODAY, "0.7"),
     ("compare-platforms/", "2026-07-07", "0.9"),
     ("uninsured-guide/", "2026-07-07", "0.9"),
@@ -415,6 +508,7 @@ def build(catalog):
         files[os.path.join("drugs", d["slug"], "index.html")] = page_html(
             d, len(catalog), catalog
         )
+    files[os.path.join(HUB.rstrip("/"), "index.html")] = hub_page(catalog)
     # sitemap: homepage + every drug page + the standalone content pages.
     # Each entry is (loc, lastmod, priority).
     entries = (

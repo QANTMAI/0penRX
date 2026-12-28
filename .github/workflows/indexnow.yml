@@ -20,6 +20,7 @@ on:
       - 'sitemap.xml'
       - 'llms.txt'
       - 'drugs/**'
+      - 'manufacturer-direct-prices/**'
       - 'compare-platforms/**'
       - 'uninsured-guide/**'
       - 'privacy/**'
