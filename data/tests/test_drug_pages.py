@@ -71,3 +71,29 @@ def test_each_page_has_canonical_and_valid_jsonld():
         types = {b["@type"] for b in graph}
         assert "Drug" in types and "BreadcrumbList" in types
         assert f'id="drugpage" data-slug="{d["slug"]}"' in h
+
+
+def test_every_drug_page_is_linked_from_another_drug_page():
+    for d in CATALOG:
+        link = f'href="/drugs/{d["slug"]}/"'
+        assert any(
+            link in FILES[f"drugs/{x['slug']}/index.html"]
+            for x in CATALOG
+            if x is not d
+        ), f"no drug page links to {d['slug']}"
+
+
+def test_pages_show_the_price_date_and_claim_no_stock():
+    for d in CATALOG:
+        h = FILES[f"drugs/{d['slug']}/index.html"]
+        assert f'<time datetime="{d["verified"]}">' in h
+        assert "schema.org/InStock" not in h
+
+
+def test_hub_lists_every_direct_price():
+    hub = FILES["manufacturer-direct-prices/index.html"]
+    direct = [d for d in CATALOG if d["heroType"] == "ExternalLinkRouting"]
+    assert hub.count('<th scope="row">') == len(direct)
+    for d in direct:
+        assert d["priceSource"].startswith("https://")
+        assert f'href="/drugs/{d["slug"]}/"' in hub
