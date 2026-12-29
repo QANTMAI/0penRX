@@ -13,7 +13,7 @@
  *
  * Bump CACHE on any shell-asset change so old caches are evicted on activate.
  */
-const CACHE = 'openrx-shell-v61';
+const CACHE = 'openrx-shell-v62';
 const SHELL = [
   '/',
   '/index.html',
