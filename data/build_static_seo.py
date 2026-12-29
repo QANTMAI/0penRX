@@ -109,7 +109,8 @@ def build_noscript(catalog: list[dict]) -> str:
         elif d.get("eligibility") == "medicare-only":
             price_desc = f"Medicare-only price {price}"
         else:
-            price_desc = f"cash-pay reference {price}, {sav}% off retail {retail}"
+            vs = f"{sav}% off retail {retail}" if sav > 0 else "about the list price"
+            price_desc = f"cash-pay reference {price}, {vs}"
         rows.append(
             f'<li><strong><a href="/drugs/{d["slug"]}/">{name}</a></strong> ({gen}) — {co} · {cat} — '
             f"{price_desc}{extra}</li>"

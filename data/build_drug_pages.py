@@ -115,11 +115,15 @@ def description(d) -> str:
         ]
     else:
         tail = "Live FDA data, the free GoodRx card and savings programs. Verify before use."
+        # At (or a rounding error from) list price there is no discount to advertise.
+        off = (
+            f"{savpct(d)}% off {money(d['retail'])} retail"
+            if savpct(d) > 0
+            else "about the list price"
+        )
         variants = [
-            f"{name} ({gen}) cash price without insurance: {money(d['price'])} — "
-            f"{savpct(d)}% off {money(d['retail'])} retail. {tail}",
-            f"{name} cash price without insurance: {money(d['price'])} — "
-            f"{savpct(d)}% off {money(d['retail'])} retail. {tail}",
+            f"{name} ({gen}) cash price without insurance: {money(d['price'])} — {off}. {tail}",
+            f"{name} cash price without insurance: {money(d['price'])} — {off}. {tail}",
             f"{name} cash price without insurance: {money(d['price'])}. {tail}",
         ]
     return next((v for v in variants if len(v) <= 160), variants[-1])

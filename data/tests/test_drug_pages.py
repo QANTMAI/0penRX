@@ -97,3 +97,13 @@ def test_hub_lists_every_direct_price():
     for d in direct:
         assert d["priceSource"].startswith("https://")
         assert f'href="/drugs/{d["slug"]}/"' in hub
+
+
+def test_no_page_advertises_a_zero_percent_discount():
+    """Drugs sold at list price (e.g. Insulin Lispro) must not say '0% off'."""
+    at_list = [d for d in CATALOG if build_drug_pages.savpct(d) == 0]
+    assert at_list, "expected at least one drug priced at list"
+    for rel, content in FILES.items():
+        assert not re.search(r"(?<!\d)0% off", content), rel
+    index = (REPO / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"(?<!\d)0% off", index)
