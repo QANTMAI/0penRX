@@ -1,6 +1,6 @@
 fastapi==0.141.1
 uvicorn[standard]==0.52.1
-pydantic==2.13.4
+pydantic==2.14.3
 httpx==0.28.1
 # Security floors for transitive deps (resolved today to patched versions; these
 # stop a cached or older resolution from regressing below the fixes):
